@@ -1,0 +1,34 @@
+server:
+  port: 8082
+spring:
+  application:
+    name: playback-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/playback
+    username: streamforge
+    password: streamforge
+  jpa:
+    hibernate:
+      ddl-auto: update
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.add.type.headers: false
+        enable.idempotence: true
+        acks: all
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      auto-offset-reset: earliest
+      properties:
+        spring.json.value.default.type: com.streamforge.playback.event.PlaybackEvent
+        spring.json.use.type.headers: false
+        spring.json.trusted.packages: com.streamforge.playback.event
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus

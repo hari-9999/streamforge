@@ -1,0 +1,17 @@
+server:
+  port: 8081
+spring:
+  application:
+    name: catalog-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/catalog
+    username: streamforge
+    password: streamforge
+  jpa:
+    hibernate:
+      ddl-auto: update   # switch to Flyway migrations in a later phase
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
