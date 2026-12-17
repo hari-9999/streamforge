@@ -1,0 +1,36 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      routes:
+        - id: catalog-service
+          uri: http://localhost:8081
+          predicates:
+            - Path=/api/v1/titles/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: catalogCircuitBreaker
+
+        - id: playback-service
+          uri: http://localhost:8082
+          predicates:
+            - Path=/api/v1/playback/**,/api/v1/history/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: playbackCircuitBreaker
+
+streamforge:
+  jwt:
+    # Override with the JWT_SECRET environment variable outside local development.
+    secret: ${JWT_SECRET:change-me-in-production-use-a-long-random-secret-key}
+    ttl-seconds: 3600
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,circuitbreakers
