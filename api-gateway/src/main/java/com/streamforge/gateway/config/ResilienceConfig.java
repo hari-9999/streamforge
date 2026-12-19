@@ -23,7 +23,7 @@ public class ResilienceConfig {
                         .waitDurationInOpenState(Duration.ofSeconds(10))
                         .build())
                 .timeLimiterConfig(TimeLimiterConfig.custom()
-                        .timeoutDuration(Duration.ofSeconds(3))
+                        .timeoutDuration(Duration.ofSeconds(10))
                         .build())
                 .build());
     }
