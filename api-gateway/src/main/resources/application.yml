@@ -30,6 +30,14 @@ spring:
             - name: CircuitBreaker
               args:
                 name: graphqlCircuitBreaker
+        - id: assistant-service
+          uri: http://localhost:8084
+          predicates:
+            - Path=/api/v1/assistant/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: assistantCircuitBreaker
 streamforge:
   jwt:
     # Override with the JWT_SECRET environment variable outside local development.

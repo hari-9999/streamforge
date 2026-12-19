@@ -1,0 +1,29 @@
+server:
+  port: 8084
+spring:
+  application:
+    name: assistant-service
+streamforge:
+  catalog:
+    url: http://localhost:8081
+assistant:
+  rag:
+    top-k: 3
+    # Matches scoring below this are treated as "nothing relevant found".
+    min-score: 0.10
+    refresh-initial-delay-ms: 5000
+    refresh-interval-ms: 60000
+  llm:
+    # extractive = runs locally with no API key. anthropic = answers written by Claude.
+    provider: ${ASSISTANT_LLM_PROVIDER:extractive}
+    anthropic:
+      # Never commit a key: set the ANTHROPIC_API_KEY environment variable instead.
+      api-key: ${ANTHROPIC_API_KEY:}
+      model: ${ANTHROPIC_MODEL:claude-sonnet-5-5}
+      base-url: https://api.anthropic.com
+      max-tokens: 400
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
