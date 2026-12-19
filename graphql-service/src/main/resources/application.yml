@@ -1,0 +1,18 @@
+server:
+  port: 8083
+spring:
+  application:
+    name: graphql-service
+  graphql:
+    graphiql:
+      enabled: true
+streamforge:
+  catalog:
+    url: http://localhost:8081
+  playback:
+    url: http://localhost:8082
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus

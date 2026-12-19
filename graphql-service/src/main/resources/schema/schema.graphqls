@@ -1,0 +1,27 @@
+type Query {
+    "All titles in the catalog."
+    titles: [Title!]!
+    "One title by id, or null when it does not exist."
+    title(id: ID!): Title
+    "A user's playback events, newest first. Each event can resolve its title."
+    watchHistory(userId: ID!): [WatchEvent!]!
+}
+
+type Title {
+    id: ID!
+    name: String!
+    description: String
+    genre: String!
+    releaseYear: Int!
+}
+
+type WatchEvent {
+    eventId: ID!
+    userId: ID!
+    titleId: ID!
+    type: String!
+    positionSeconds: Int!
+    occurredAt: String!
+    "Resolved through a batched DataLoader, so N events cost one catalog call."
+    title: Title
+}

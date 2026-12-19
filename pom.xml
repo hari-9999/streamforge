@@ -31,5 +31,7 @@
     <module>catalog-service</module>
     <module>playback-service</module>
     <module>api-gateway</module>
+    <module>graphql-service</module>
+    <module>streamforge-sdk</module>
   </modules>
 </project>
