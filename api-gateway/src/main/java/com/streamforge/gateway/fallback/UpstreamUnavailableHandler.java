@@ -10,41 +10,37 @@ import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
-/** Turns "downstream is down / circuit is open / timed out" into a clean 503 JSON response. */
+/**
+ * Turns "downstream is down / circuit is open / timed out" into a clean 503 JSON response.
+ */
 @Component
 @Order(-2)
 public class UpstreamUnavailableHandler implements ErrorWebExceptionHandler {
 
     @Override
     public Mono<Void> handle(ServerWebExchange exchange, Throwable ex) {
-        if (exchange.getResponse().isCommitted() || !isUpstreamProblem(ex)) {
+        if (!isUpstreamDown(ex) || exchange.getResponse().isCommitted()) {
             return Mono.error(ex);
         }
+
         var response = exchange.getResponse();
         response.setStatusCode(HttpStatus.SERVICE_UNAVAILABLE);
         response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+
         byte[] body = ("{\"status\":503,\"error\":\"Service Unavailable\","
-                + "\"message\":\"The requested service is temporarily unavailable. Please retry shortly.\"}")
+                + "\"message\":\"The requested service is temporarily unavailable. Please try again later.\"}")
                 .getBytes(StandardCharsets.UTF_8);
+
         DataBuffer buffer = response.bufferFactory().wrap(body);
         return response.writeWith(Mono.just(buffer));
     }
 
-    private boolean isUpstreamProblem(Throwable ex) {
-        for (Throwable t = ex; t != null; t = t.getCause()) {
-            if (t instanceof ConnectException
-                    || t instanceof CallNotPermittedException
-                    || t instanceof TimeoutException) {
-                return true;
-            }
-            if (t instanceof ResponseStatusException rse && rse.getStatusCode().value() == 503) {
-                return true;
-            }
-        }
-        return false;
+    private boolean isUpstreamDown(Throwable ex) {
+        return ex instanceof CallNotPermittedException
+                || ex instanceof ConnectException
+                || ex instanceof TimeoutException;
     }
 }

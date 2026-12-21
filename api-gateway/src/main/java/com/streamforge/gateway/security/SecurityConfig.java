@@ -57,7 +57,7 @@ public class SecurityConfig {
         return http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .authorizeExchange(exchange -> exchange
-                        .pathMatchers("/auth/login", "/fallback/**").permitAll()
+                        .pathMatchers("/auth/login", "/com/streamforge/gateway/**").permitAll()
                         // Kubernetes probes and Prometheus reach these inside the cluster. The ingress only routes
                         // /auth, /api and /graphql, so /actuator is not reachable from the internet.
                         .pathMatchers("/actuator/health/**", "/actuator/prometheus").permitAll()
