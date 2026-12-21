@@ -1,0 +1,194 @@
+# The whole platform in containers:  docker compose -f docker-compose.platform.yml up --build
+# Needs roughly 3.5 GB of free RAM. On a small machine, run the services from your IDE and use
+# docker-compose.observability.yml for Prometheus + Grafana only.
+name: streamforge
+
+x-java-service: &java-service
+  restart: unless-stopped
+  environment: &java-env
+    JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: streamforge
+      POSTGRES_PASSWORD: streamforge
+    volumes:
+      - ./infra/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U streamforge"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+
+  kafka:
+    image: apache/kafka:3.8.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx384m"
+    mem_limit: 640m
+
+  # S3-compatible object store for title artwork (dev only; production uses real S3).
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    mem_limit: 256m
+
+  catalog-service:
+    <<: *java-service
+    build: { context: ., target: catalog-service }
+    image: streamforge/catalog-service:dev
+    environment:
+      <<: *java-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/catalog
+      ARTWORK_ENABLED: "true"
+      ARTWORK_BUCKET: streamforge-artwork
+      ARTWORK_CREATE_BUCKET: "true"
+      ARTWORK_S3_ENDPOINT: http://minio:9000
+      ARTWORK_PRESIGN_ENDPOINT: http://localhost:9000
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+    depends_on:
+      postgres: { condition: service_healthy }
+      minio: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    mem_limit: 448m
+
+  playback-service:
+    <<: *java-service
+    build: { context: ., target: playback-service }
+    image: streamforge/playback-service:dev
+    environment:
+      <<: *java-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/playback
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8082/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    mem_limit: 448m
+
+  graphql-service:
+    <<: *java-service
+    build: { context: ., target: graphql-service }
+    image: streamforge/graphql-service:dev
+    environment:
+      <<: *java-env
+      STREAMFORGE_CATALOG_URL: http://catalog-service:8081
+      STREAMFORGE_PLAYBACK_URL: http://playback-service:8082
+    depends_on:
+      catalog-service: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8083/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    mem_limit: 448m
+
+  assistant-service:
+    <<: *java-service
+    build: { context: ., target: assistant-service }
+    image: streamforge/assistant-service:dev
+    environment:
+      <<: *java-env
+      STREAMFORGE_CATALOG_URL: http://catalog-service:8081
+      ASSISTANT_LLM_PROVIDER: ${ASSISTANT_LLM_PROVIDER:-extractive}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    depends_on:
+      catalog-service: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8084/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    mem_limit: 384m
+
+  api-gateway:
+    <<: *java-service
+    build: { context: ., target: api-gateway }
+    image: streamforge/api-gateway:dev
+    ports:
+      - "8080:8080"
+    environment:
+      <<: *java-env
+      CATALOG_URL: http://catalog-service:8081
+      PLAYBACK_URL: http://playback-service:8082
+      GRAPHQL_URL: http://graphql-service:8083
+      ASSISTANT_URL: http://assistant-service:8084
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-dev-only-secret-0123}
+    depends_on:
+      catalog-service: { condition: service_healthy }
+      playback-service: { condition: service_healthy }
+      graphql-service: { condition: service_healthy }
+      assistant-service: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    mem_limit: 448m
+
+  prometheus:
+    image: prom/prometheus:v2.55.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=3d
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    mem_limit: 256m
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    mem_limit: 256m
+
+volumes:
+  postgres-data:
+  minio-data:

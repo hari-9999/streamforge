@@ -1,0 +1,66 @@
+# Development overlay: in-cluster Postgres and Kafka, one replica each, throwaway credentials.
+# DO NOT use these credentials anywhere real.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: streamforge
+resources:
+  - ../../base
+  - postgres.yaml
+  - kafka.yaml
+images:
+  - name: ghcr.io/hari-9999/streamforge-api-gateway
+    newTag: 0.1.0
+  - name: ghcr.io/hari-9999/streamforge-catalog-service
+    newTag: 0.1.0
+  - name: ghcr.io/hari-9999/streamforge-playback-service
+    newTag: 0.1.0
+  - name: ghcr.io/hari-9999/streamforge-graphql-service
+    newTag: 0.1.0
+  - name: ghcr.io/hari-9999/streamforge-assistant-service
+    newTag: 0.1.0
+configMapGenerator:
+  - name: streamforge-config
+    literals:
+      - CATALOG_DB_URL=jdbc:postgresql://postgres:5432/catalog
+      - PLAYBACK_DB_URL=jdbc:postgresql://postgres:5432/playback
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - ASSISTANT_LLM_PROVIDER=extractive
+      - ARTWORK_ENABLED=false
+      - ARTWORK_BUCKET=streamforge-artwork
+      - ARTWORK_CREATE_BUCKET=false
+      - ARTWORK_S3_ENDPOINT=
+      - ARTWORK_PRESIGN_ENDPOINT=
+      - AWS_REGION=us-east-1
+  - name: postgres-init
+    files:
+      - init.sql
+secretGenerator:
+  - name: streamforge-secrets
+    literals:
+      - DB_USERNAME=streamforge
+      - DB_PASSWORD=streamforge
+      - JWT_SECRET=dev-only-secret-change-me-dev-only-secret-0123
+patches:
+  - target:
+      kind: Deployment
+      labelSelector: app.kubernetes.io/component=service
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 512Mi
+  - target:
+      kind: Ingress
+      name: streamforge
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: streamforge.localtest.me

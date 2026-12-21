@@ -1,0 +1,66 @@
+# Production overlay. Assumes managed services: RDS/Aurora PostgreSQL, MSK (Kafka) and S3.
+# The Secret "streamforge-secrets" (DB_USERNAME, DB_PASSWORD, JWT_SECRET, optional ANTHROPIC_API_KEY)
+# is created outside Git, for example by External Secrets or the Secrets Store CSI driver.
+# Hostnames, ARNs and the bucket name below are EXAMPLES: replace them before deploying.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: streamforge
+resources:
+  - ../../base
+  - rollout-api-gateway.yaml
+  - hpa.yaml
+  - pdb.yaml
+images:
+  - name: ghcr.io/hari-9999/streamforge-api-gateway
+    newTag: 0.1.0
+  - name: ghcr.io/hari-9999/streamforge-catalog-service
+    newTag: 0.1.0
+  - name: ghcr.io/hari-9999/streamforge-playback-service
+    newTag: 0.1.0
+  - name: ghcr.io/hari-9999/streamforge-graphql-service
+    newTag: 0.1.0
+  - name: ghcr.io/hari-9999/streamforge-assistant-service
+    newTag: 0.1.0
+configMapGenerator:
+  - name: streamforge-config
+    literals:
+      - CATALOG_DB_URL=jdbc:postgresql://streamforge-db.example.internal:5432/catalog
+      - PLAYBACK_DB_URL=jdbc:postgresql://streamforge-db.example.internal:5432/playback
+      - KAFKA_BOOTSTRAP_SERVERS=b-1.streamforge.example.internal:9092
+      - ASSISTANT_LLM_PROVIDER=extractive
+      - ARTWORK_ENABLED=true
+      - ARTWORK_BUCKET=streamforge-artwork-example
+      - ARTWORK_CREATE_BUCKET=false
+      - ARTWORK_S3_ENDPOINT=
+      - ARTWORK_PRESIGN_ENDPOINT=
+      - AWS_REGION=us-east-1
+patches:
+  # The gateway is rolled out by Argo Rollouts (canary) instead of a plain Deployment.
+  - target:
+      kind: Deployment
+      name: api-gateway
+    patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: api-gateway
+  # The catalog service reads and writes S3 through an IAM role for service accounts (IRSA).
+  - target:
+      kind: ServiceAccount
+      name: catalog-service
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/streamforge-catalog-artwork
+  - target:
+      kind: Ingress
+      name: streamforge
+    patch: |-
+      - op: add
+        path: /spec/tls
+        value:
+          - hosts:
+              - streamforge.example.com
+            secretName: streamforge-tls

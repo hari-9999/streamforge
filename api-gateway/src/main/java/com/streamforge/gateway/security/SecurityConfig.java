@@ -57,8 +57,13 @@ public class SecurityConfig {
         return http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .authorizeExchange(exchange -> exchange
-                        .pathMatchers("/auth/login", "/fallback/**", "/actuator/health").permitAll()
+                        .pathMatchers("/auth/login", "/fallback/**").permitAll()
+                        // Kubernetes probes and Prometheus reach these inside the cluster. The ingress only routes
+                        // /auth, /api and /graphql, so /actuator is not reachable from the internet.
+                        .pathMatchers("/actuator/health/**", "/actuator/prometheus").permitAll()
+                        // Writes to the catalog (creating titles, uploading artwork) are admin-only.
                         .pathMatchers(HttpMethod.POST, "/api/v1/titles/**").hasRole("ADMIN")
+                        .pathMatchers(HttpMethod.PUT, "/api/v1/titles/**").hasRole("ADMIN")
                         .anyExchange().authenticated())
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt
                         .jwtDecoder(jwtDecoder)

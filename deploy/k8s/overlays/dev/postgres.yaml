@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: streamforge
+    app.kubernetes.io/component: datastore
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/part-of: streamforge
+        app.kubernetes.io/component: datastore
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+      - name: postgres
+        image: postgres:16
+        ports:
+        - name: tcp
+          containerPort: 5432
+        env:
+        - name: POSTGRES_USER
+          valueFrom:
+            secretKeyRef:
+              name: streamforge-secrets
+              key: DB_USERNAME
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: streamforge-secrets
+              key: DB_PASSWORD
+        - name: PGDATA
+          value: /data-dir/pgdata
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '1'
+            memory: 768Mi
+        readinessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - streamforge
+          periodSeconds: 10
+        volumeMounts:
+        - name: data
+          mountPath: /data-dir
+        - name: init
+          mountPath: /docker-entrypoint-initdb.d
+      volumes:
+      - name: data
+        emptyDir: {}
+      - name: init
+        configMap:
+          name: postgres-init
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: streamforge
+    app.kubernetes.io/component: datastore
+spec:
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+  - name: tcp
+    port: 5432
+    targetPort: tcp

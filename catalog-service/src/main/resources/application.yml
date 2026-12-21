@@ -10,6 +10,16 @@ spring:
   jpa:
     hibernate:
       ddl-auto: update   # switch to Flyway migrations in a later phase
+streamforge:
+  artwork:
+    # Off by default so the service runs without any AWS access. Turn on with ARTWORK_ENABLED=true.
+    enabled: ${ARTWORK_ENABLED:false}
+    bucket: ${ARTWORK_BUCKET:streamforge-artwork}
+    region: ${AWS_REGION:us-east-1}
+    # Leave both endpoints empty for real AWS S3. Set them for an S3-compatible store such as MinIO.
+    endpoint: ${ARTWORK_S3_ENDPOINT:}
+    presign-endpoint: ${ARTWORK_PRESIGN_ENDPOINT:}
+    create-bucket: ${ARTWORK_CREATE_BUCKET:false}
 management:
   endpoints:
     web:

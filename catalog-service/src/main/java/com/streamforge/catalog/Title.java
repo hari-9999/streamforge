@@ -15,6 +15,8 @@ public class Title {
     private String description;
     private String genre;
     private int releaseYear;
+    /** S3 object key of the title's artwork, or null when none has been uploaded. */
+    private String artworkKey;
 
     protected Title() {}
 
@@ -30,4 +32,6 @@ public class Title {
     public String getDescription() { return description; }
     public String getGenre() { return genre; }
     public int getReleaseYear() { return releaseYear; }
+    public String getArtworkKey() { return artworkKey; }
+    public void setArtworkKey(String artworkKey) { this.artworkKey = artworkKey; }
 }

@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test (JDK 21)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Run all unit tests
+        run: mvn -B -ntp verify
+
+  validate-deployment:
+    name: Validate Kubernetes, Docker and policy files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install kustomize, kubeconform, conftest and hadolint
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.4.3/kustomize_v5.4.3_linux_amd64.tar.gz | tar xz -C "$HOME/bin" kustomize
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz -C "$HOME/bin" kubeconform
+          curl -fsSL https://github.com/open-policy-agent/conftest/releases/download/v0.56.0/conftest_0.56.0_Linux_x86_64.tar.gz | tar xz -C "$HOME/bin" conftest
+          curl -fsSL -o "$HOME/bin/hadolint" https://github.com/hadolint/hadolint/releases/download/v2.12.0/hadolint-Linux-x86_64
+          chmod +x "$HOME/bin/hadolint"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: Kustomize build, schema validation and OPA policies
+        run: bash deploy/scripts/validate.sh
+      - name: Lint the Dockerfile
+        run: hadolint Dockerfile
+      - name: Check the compose files
+        run: |
+          docker compose -f docker-compose.platform.yml config -q
+          docker compose -f docker-compose.observability.yml config -q
+
+  docker-build:
+    name: Build the gateway image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (proves the multi-stage Dockerfile works end to end)
+        run: docker build --target api-gateway -t streamforge/api-gateway:ci .

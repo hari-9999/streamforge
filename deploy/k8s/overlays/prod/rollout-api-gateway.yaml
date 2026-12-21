@@ -1,0 +1,96 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: api-gateway
+  labels:
+    app.kubernetes.io/name: api-gateway
+    app.kubernetes.io/part-of: streamforge
+    app.kubernetes.io/component: service
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api-gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api-gateway
+        app.kubernetes.io/part-of: streamforge
+        app.kubernetes.io/component: service
+    spec:
+      serviceAccountName: api-gateway
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: app
+        image: ghcr.io/hari-9999/streamforge-api-gateway:0.1.0
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: CATALOG_URL
+          value: http://catalog-service:8081
+        - name: PLAYBACK_URL
+          value: http://playback-service:8082
+        - name: GRAPHQL_URL
+          value: http://graphql-service:8083
+        - name: ASSISTANT_URL
+          value: http://assistant-service:8084
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: streamforge-secrets
+              key: JWT_SECRET
+        resources:
+          requests:
+            cpu: 200m
+            memory: 384Mi
+          limits:
+            cpu: '1'
+            memory: 768Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        startupProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: http
+          periodSeconds: 5
+          failureThreshold: 36
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: http
+          periodSeconds: 10
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: http
+          periodSeconds: 20
+          failureThreshold: 3
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: tmp
+        emptyDir: {}
+  strategy:
+    canary:
+      steps:
+      - setWeight: 25
+      - pause:
+          duration: 60s
+      - setWeight: 50
+      - pause:
+          duration: 60s
